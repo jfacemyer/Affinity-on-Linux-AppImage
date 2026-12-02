@@ -35,7 +35,18 @@ Affinity.AppImage --manage restore <name>    # put one back
 Affinity.AppImage --wine winecfg             # Wine's tools, against the install
 Affinity.AppImage --update setup.exe         # install a newer Affinity into it
 Affinity.AppImage --dpi                      # choose the interface scaling again
+Affinity.AppImage --manage make-default      # open Affinity documents and the Canva sign-in with it
 ```
+
+**Opening documents and the Canva sign-in.** On a machine with no other
+Affinity install, the AppImage sets itself up as the program for Affinity
+documents the first time it starts: double-clicked documents open in it, file
+managers show their thumbnails, and the Canva sign-in comes back to it. If
+another install already does that, one made by the Affinity on Linux
+installer or chosen as the Default in the manager, the AppImage asks once
+whether to take over, and remembers the answer until a different install
+holds it. The manager's **Make Default** moves it between installs at any
+time. Moving the AppImage file is fine: the next start updates the entries.
 
 `AFFINITY_APPIMAGE_PREFIX=/some/folder` runs a different install, so several
 can sit side by side.

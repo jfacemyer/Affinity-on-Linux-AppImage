@@ -286,6 +286,12 @@ def build_appdir(args, appdir: Path) -> dict:
     src_pkg = Path(args.manager).expanduser() / "affinity_manager"
     for f in sorted(src_pkg.glob("*.py")):
         shutil.copy2(f, pkg / f.name)
+    # The document types and the thumbnailer, which the AppImage installs when
+    # it opens Affinity documents (appimagedefault): the installer's own files.
+    mime_src = Path(__file__).resolve().parents[1] / "mime"
+    if not mime_src.is_dir():
+        sys.exit(f"{mime_src} is missing: build from an Affinity on Linux checkout.")
+    shutil.copytree(mime_src, share / "mime")
     (share / "appimage-cli.py").write_text(
         "#!/usr/bin/env python3\n"
         "# The AppImage's install and upgrade commands. python3 -I does not put\n"
