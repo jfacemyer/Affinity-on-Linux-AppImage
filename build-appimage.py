@@ -189,6 +189,45 @@ def scrub_registry(prefix: Path) -> list[str]:
     return notes
 
 
+DLL_OVERRIDES = "[Software\\\\Wine\\\\DllOverrides]"
+MENU_BUILDER_OFF = '"winemenubuilder.exe"=""\n'
+
+
+def menu_builder_off(prefix: Path) -> None:
+    """Wine's menu builder off in the image's own settings, as the installer
+    leaves it in a prefix it makes. AppRun turns it off as well, but anything
+    run against the install with a WINEDLLOVERRIDES of its own (winetricks
+    does that) would otherwise write Wine's menu entries and file handlers
+    into the user's desktop."""
+    path = prefix / "user.reg"
+    lines = path.read_text(encoding="latin-1").splitlines(keepends=True)
+    out, section, placed = [], "", False
+    for line in lines:
+        if line.startswith("["):
+            if section == DLL_OVERRIDES and not placed:
+                # Before the blank line that ends the section.
+                at = len(out)
+                while at and not out[at - 1].strip():
+                    at -= 1
+                out.insert(at, MENU_BUILDER_OFF)
+                placed = True
+            section = line.split("]")[0] + "]"
+        if section == DLL_OVERRIDES and line.lower().startswith('"winemenubuilder.exe"='):
+            if not placed:
+                out.append(MENU_BUILDER_OFF)
+                placed = True
+            continue
+        out.append(line)
+    if not placed:
+        if section == DLL_OVERRIDES:
+            out.append(MENU_BUILDER_OFF)
+        else:
+            if out and not out[-1].endswith("\n"):
+                out[-1] += "\n"
+            out += ["\n", f"{DLL_OVERRIDES} 0\n", MENU_BUILDER_OFF]
+    path.write_text("".join(out), encoding="latin-1")
+
+
 # ── Wine ─────────────────────────────────────────────────────────────────────
 
 
@@ -231,6 +270,8 @@ def build_appdir(args, appdir: Path) -> dict:
     (appdir / "wineprefix" / ".windows-user").write_text(args.windows_user + "\n")
     for note in scrub_registry(appdir / "wineprefix"):
         print("    " + note)
+    menu_builder_off(appdir / "wineprefix")
+    print("    user.reg: Wine's menu builder turned off")
     build = place_wine(Path(args.wine).expanduser(), appdir / "usr")
 
     if args.opencl:

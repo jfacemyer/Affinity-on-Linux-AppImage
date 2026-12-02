@@ -85,7 +85,10 @@ wine_env() {
     else
         export VKD3D_DISABLE_EXTENSIONS=VK_KHR_present_id
     fi
-    export WINEDLLOVERRIDES="d3d12=n,b;d3d12core=n,b${WINEDLLOVERRIDES:+;${WINEDLLOVERRIDES}}"
+    # winemenubuilder off: Wine would otherwise write menu entries and file
+    # handlers of its own into the user's desktop (a second .af handler among
+    # them), beside the ones the user already has from any other install.
+    export WINEDLLOVERRIDES="d3d12=n,b;d3d12core=n,b;winemenubuilder.exe=d${WINEDLLOVERRIDES:+;${WINEDLLOVERRIDES}}"
     [ -z "${WINEDEBUG}" ] && export WINEDEBUG=-all
 }
 
