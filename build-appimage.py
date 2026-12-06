@@ -16,8 +16,10 @@
 
 What goes in, and what is left out of the prefix:
 
-  out   the Wine build and its link (the image carries Wine in usr/), the
-        Windows user profiles (each user's own, made on first start), the
+  out   the Wine build and its link (the image carries Wine in usr/), what
+        is in the Windows user profiles (each user's own: the image carries
+        the profile's empty folders instead, which Wine's file dialogs and
+        printing need, and the install links the home folders), the
         Windows Installer cache (a gigabyte, and the 2 GiB GitHub limit), the
         WebView2 installer's cached copies,
         temporary files, drive letters other than C: and Z:, the installer's
@@ -193,39 +195,85 @@ DLL_OVERRIDES = "[Software\\\\Wine\\\\DllOverrides]"
 MENU_BUILDER_OFF = '"winemenubuilder.exe"=""\n'
 
 
+def set_user_values(prefix: Path, section: str, values: list[str]) -> None:
+    """Value lines into one section of user.reg, each replacing the value of
+    that name if there is one, the section made if it is missing."""
+    path = prefix / "user.reg"
+    lines = path.read_text(encoding="latin-1").splitlines(keepends=True)
+    names = {v.split("=", 1)[0].lower() + "=": v for v in values}
+    out, current, placed = [], "", set()
+
+    def place_rest():
+        # Before the blank line that ends the section.
+        at = len(out)
+        while at and not out[at - 1].strip():
+            at -= 1
+        rest = [v for n, v in names.items() if n not in placed]
+        out[at:at] = rest
+        placed.update(names)
+
+    for line in lines:
+        if line.startswith("["):
+            if current == section:
+                place_rest()
+            current = line.split("]")[0] + "]"
+        if current == section:
+            name = next((n for n in names if line.lower().startswith(n)), None)
+            if name is not None:
+                if name not in placed:
+                    out.append(names[name])
+                    placed.add(name)
+                continue
+        out.append(line)
+    if current == section:
+        place_rest()
+    if len(placed) < len(names):
+        if out and not out[-1].endswith("\n"):
+            out[-1] += "\n"
+        out += ["\n", f"{section} 0\n"] + [v for n, v in names.items() if n not in placed]
+    path.write_text("".join(out), encoding="latin-1")
+
+
 def menu_builder_off(prefix: Path) -> None:
     """Wine's menu builder off in the image's own settings, as the installer
     leaves it in a prefix it makes. AppRun turns it off as well, but anything
     run against the install with a WINEDLLOVERRIDES of its own (winetricks
     does that) would otherwise write Wine's menu entries and file handlers
     into the user's desktop."""
-    path = prefix / "user.reg"
-    lines = path.read_text(encoding="latin-1").splitlines(keepends=True)
-    out, section, placed = [], "", False
-    for line in lines:
-        if line.startswith("["):
-            if section == DLL_OVERRIDES and not placed:
-                # Before the blank line that ends the section.
-                at = len(out)
-                while at and not out[at - 1].strip():
-                    at -= 1
-                out.insert(at, MENU_BUILDER_OFF)
-                placed = True
-            section = line.split("]")[0] + "]"
-        if section == DLL_OVERRIDES and line.lower().startswith('"winemenubuilder.exe"='):
-            if not placed:
-                out.append(MENU_BUILDER_OFF)
-                placed = True
-            continue
-        out.append(line)
-    if not placed:
-        if section == DLL_OVERRIDES:
-            out.append(MENU_BUILDER_OFF)
-        else:
-            if out and not out[-1].endswith("\n"):
-                out[-1] += "\n"
-            out += ["\n", f"{DLL_OVERRIDES} 0\n", MENU_BUILDER_OFF]
-    path.write_text("".join(out), encoding="latin-1")
+    set_user_values(prefix, DLL_OVERRIDES, [MENU_BUILDER_OFF])
+
+
+ENVIRONMENT = "[Environment]"
+# Through %USERPROFILE%, as REG_EXPAND_SZ: Wine writes the absolute path of
+# whoever made the prefix, and only when there is none, so a builder's own
+# path (C:\users\matt\..., in the published 3.3.1) was never corrected, and
+# with no temporary folder winspool adds no printers.
+TEMP_VALUES = ['"TEMP"=str(2):"%USERPROFILE%\\\\AppData\\\\Local\\\\Temp"\n',
+               '"TMP"=str(2):"%USERPROFILE%\\\\AppData\\\\Local\\\\Temp"\n']
+
+
+def temp_through_profile(prefix: Path) -> None:
+    """HKCU\\Environment TEMP and TMP: the user's own AppData\\Local\\Temp,
+    whatever the user is called."""
+    set_user_values(prefix, ENVIRONMENT, TEMP_VALUES)
+
+
+def profile_skeleton(prefix: Path, user: str, manager: Path) -> int:
+    """The Windows profile's empty folders, by the manager's own list
+    (winprofile), under the image's user name, and Public's. Without them
+    every file dialog crashes Affinity (discussion #252): the profiles are
+    left out of the copy, and nothing runs wineboot on the user's machine.
+    Folders only: no links (the install links the home folders), no files.
+    Returns how many were made."""
+    sys.path.insert(0, str(manager))
+    try:
+        from affinity_manager import winprofile  # ty: ignore[import-not-found]
+    except ImportError:
+        sys.exit(f"{manager} has no affinity_manager/winprofile.py: use a newer "
+                 "manager checkout.")
+    finally:
+        sys.path.remove(str(manager))
+    return len(winprofile.ensure(prefix, user, link_home=False))
 
 
 # ── Wine ─────────────────────────────────────────────────────────────────────
@@ -272,6 +320,11 @@ def build_appdir(args, appdir: Path) -> dict:
         print("    " + note)
     menu_builder_off(appdir / "wineprefix")
     print("    user.reg: Wine's menu builder turned off")
+    temp_through_profile(appdir / "wineprefix")
+    print("    user.reg: TEMP and TMP through %USERPROFILE%")
+    made = profile_skeleton(appdir / "wineprefix", args.windows_user,
+                            Path(args.manager).expanduser())
+    print(f"    drive_c/users: {made} empty profile folders for {args.windows_user} and Public")
     build = place_wine(Path(args.wine).expanduser(), appdir / "usr")
 
     if args.opencl:

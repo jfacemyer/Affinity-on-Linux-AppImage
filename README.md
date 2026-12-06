@@ -89,6 +89,15 @@ AppImage/build-appimage.py \
   Windows user profiles, the Windows Installer cache, the WebView2 installer's
   cached copies, drive letters other than C: and Z:, and font registrations
   that name files on the build machine. The source prefix is only read.
+- **The profile's empty folders** go in instead of the profiles: Desktop,
+  Documents, `AppData\Local\Temp` and the rest of what wineboot makes, by the
+  manager's list (`affinity_manager/winprofile.py`, so `--manager` must be a
+  checkout that has it). Without them every Open and Save As dialog crashes
+  Affinity, and with no Temp folder there are no printers. HKCU\Environment
+  TEMP and TMP are set to `%USERPROFILE%\AppData\Local\Temp`. Installing
+  links Desktop, Documents and the other home folders to the user's own, and
+  every start puts back any folder an install lacks, which repairs installs
+  from the images that shipped none (3.3.3-4 to 3.3.3-6).
 - **The runtime** is the static one from
   [AppImage/type2-runtime](https://github.com/AppImage/type2-runtime/releases):
   it needs no libfuse2 on the host, and it reads zstd, which the image uses.
