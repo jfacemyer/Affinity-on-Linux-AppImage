@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the Affinity AppImage from a prefix and a Wine build.
+"""Build the Affinity on Linux AppImage from a prefix and a Wine build.
 
     build-appimage.py --prefix PREFIX --wine WINE --manager MANAGER \\
-                      --runtime RUNTIME --version 3.3.2-1 --work DIR
+                      --runtime RUNTIME --version 3.3.3-1 --work DIR
 
   PREFIX    a prefix with Affinity installed by the Affinity on Linux installer
             (Affinity in Program Files/Affinity/Affinity, with the Affinity on
@@ -27,7 +27,7 @@ What goes in, and what is left out of the prefix:
         Wine's records of the file associations it made there.
   in    everything else, as it is.
 
-The result is <work>/out/Affinity-<version>-x86_64.AppImage, its .sha256, and
+The result is <work>/out/Affinity-on-Linux-<version>-x86_64.AppImage, its .sha256, and
 its .zsync when zsyncmake is installed (the zsync package). Nothing here needs
 root.
 
@@ -48,7 +48,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -56,8 +56,9 @@ GITHUB_LIMIT = 2 * 1024 ** 3
 
 # Where AppImageUpdate looks for the next version: the .zsync asset of the
 # latest (non-prerelease) release of this repository.
-UPDATE_INFO = ("gh-releases-zsync|ryzendew|Linux-Affinity-Installer|latest|"
-               "Affinity-*-x86_64.AppImage.zsync")
+IMAGE_NAME = "Affinity-on-Linux"
+UPDATE_INFO = ("gh-releases-zsync|jfacemyer|Affinity-on-Linux-AppImage|latest|"
+               f"{IMAGE_NAME}-*-x86_64.AppImage.zsync")
 
 # Files in Affinity's folder that are not Serif's: laid over a kept newer
 # Affinity on upgrade, so keeping it does not mean keeping old fixes. Not
@@ -141,7 +142,7 @@ def check_windows_user(prefix: Path, user: str) -> None:
             text = (prefix / reg).read_text(errors="replace")
         except OSError:
             continue
-        names |= {m.lower() for m in re.findall(r'C:\\\\users\\\\([^\\"]+)', text, re.I)}
+        names |= {m.lower() for m in re.findall(r'C:\\\\users\\\\([^\\"]+)', text, re.IGNORECASE)}
     others = sorted(names - NOT_A_PERSON - {user.lower()})
     if others:
         sys.exit(f"{prefix} was made under the Windows user {', '.join(others)}, not "
@@ -340,10 +341,12 @@ def build_appdir(args, appdir: Path) -> dict:
     for f in sorted(src_pkg.glob("*.py")):
         shutil.copy2(f, pkg / f.name)
     # The document types and the thumbnailer, which the AppImage installs when
-    # it opens Affinity documents (appimagedefault): the installer's own files.
-    mime_src = Path(__file__).resolve().parents[1] / "mime"
+    # it opens Affinity documents (appimagedefault): the manager's own files,
+    # so the AppImage and the manager install the same definitions.
+    mime_src = src_pkg / "mime"
     if not mime_src.is_dir():
-        sys.exit(f"{mime_src} is missing: build from an Affinity on Linux checkout.")
+        sys.exit(f"{mime_src} is missing: --manager must be an Affinity on Linux "
+                 "Manager checkout that has affinity_manager/mime.")
     shutil.copytree(mime_src, share / "mime")
     (share / "appimage-cli.py").write_text(
         "#!/usr/bin/env python3\n"
@@ -354,7 +357,7 @@ def build_appdir(args, appdir: Path) -> dict:
         "from affinity_manager.appimage_cli import main\n"
         "sys.exit(main())\n")
     manager_rev = subprocess.run(["git", "-C", str(src_pkg.parent), "rev-parse", "--short", "HEAD"],
-                                 capture_output=True, text=True).stdout.strip()
+                                 check=False, capture_output=True, text=True).stdout.strip()
 
     log("AppRun, desktop entry, icon")
     shutil.copy2(HERE / "AppRun", appdir / "AppRun")
@@ -370,7 +373,7 @@ def build_appdir(args, appdir: Path) -> dict:
     manifest = {
         "format": 1,
         "image_version": args.version,
-        "built": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "built": datetime.now(UTC).replace(microsecond=0).isoformat(),
         "affinity": affinity,
         "wine": args.wine_version or build,
         "wine_build": build,
@@ -445,7 +448,7 @@ def squash(args, appdir: Path, out: Path, manifest: dict) -> Path:
     run(["nice", "-n", "10", "mksquashfs", appdir, fs, "-comp", "zstd",
          "-Xcompression-level", str(args.level), "-b", "1M", "-root-owned",
          "-noappend", "-no-xattrs", "-processors", str(args.processors), "-quiet"])
-    image = out / f"Affinity-{args.version}-x86_64.AppImage"
+    image = out / f"{IMAGE_NAME}-{args.version}-x86_64.AppImage"
     log(f"Writing {image.name}")
     with open(image, "wb") as dst:
         for part in (Path(args.runtime), fs):
@@ -479,7 +482,7 @@ def main(argv=None):
     p.add_argument("--wine-version", help="what to call the Wine, e.g. 11.22-r1")
     p.add_argument("--manager", required=True)
     p.add_argument("--runtime", required=True)
-    p.add_argument("--version", required=True, help="the image's version, e.g. 3.3.2-1")
+    p.add_argument("--version", required=True, help="the image's version, e.g. 3.3.3-1")
     p.add_argument("--work", required=True, help="an empty or new folder to build in")
     p.add_argument("--windows-user", default=WINDOWS_USER,
                    help=f"the Windows user the image runs under (default {WINDOWS_USER}); "

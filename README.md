@@ -1,7 +1,17 @@
-# The Affinity AppImage
+# Affinity on Linux AppImage
 
-One file that installs and runs Affinity: a ready-made prefix, the Wine that
-runs it, and the code that installs, upgrades and goes back.
+One file that installs and runs Affinity on Linux: a ready-made Wine prefix
+with Affinity in it, the Wine build that runs it, and the code that installs,
+upgrades and goes back.
+
+It belongs with the [Affinity on Linux Manager](https://github.com/jfacemyer/Affinity-on-Linux-Manager),
+the [Affinity on Linux loader](https://github.com/jfacemyer/AffinityOnLinuxLoader)
+and the [Wine builds](https://github.com/jfacemyer/Affinity-Wine-Builder) made
+for Affinity, and shares their code: the AppImage carries the manager's install
+and upgrade code, so the two do these things one way.
+
+Affinity is a trademark of Canva. This project is not made or endorsed by Canva
+or Serif.
 
 ## For users
 
@@ -26,16 +36,16 @@ it the new one is complete.
 Other commands:
 
 ```sh
-Affinity.AppImage --manage status            # what is installed, from which AppImage
-Affinity.AppImage --manage switch            # go back to the previous install (and again to return)
-Affinity.AppImage --manage remove-previous   # delete it
-Affinity.AppImage --manage snapshot          # save your settings now
-Affinity.AppImage --manage snapshots         # list them
-Affinity.AppImage --manage restore <name>    # put one back
-Affinity.AppImage --wine winecfg             # Wine's tools, against the install
-Affinity.AppImage --update setup.exe         # install a newer Affinity into it
-Affinity.AppImage --dpi                      # choose the interface scaling again
-Affinity.AppImage --manage make-default      # open Affinity documents and the Canva sign-in with it
+Affinity-on-Linux.AppImage --manage status            # what is installed, from which AppImage
+Affinity-on-Linux.AppImage --manage switch            # go back to the previous install (and again to return)
+Affinity-on-Linux.AppImage --manage remove-previous   # delete it
+Affinity-on-Linux.AppImage --manage snapshot          # save your settings now
+Affinity-on-Linux.AppImage --manage snapshots         # list them
+Affinity-on-Linux.AppImage --manage restore <name>    # put one back
+Affinity-on-Linux.AppImage --wine winecfg             # Wine's tools, against the install
+Affinity-on-Linux.AppImage --update setup.exe         # install a newer Affinity into it
+Affinity-on-Linux.AppImage --dpi                      # choose the interface scaling again
+Affinity-on-Linux.AppImage --manage make-default      # open Affinity documents and the Canva sign-in with it
 ```
 
 **Opening documents and the Canva sign-in.** On a machine with no other
@@ -51,8 +61,14 @@ time. Moving the AppImage file is fine: the next start updates the entries.
 `AFFINITY_APPIMAGE_PREFIX=/some/folder` runs a different install, so several
 can sit side by side.
 
+**Coming from the earlier Affinity AppImage** (the `Affinity-3.3.3-*` images
+published with the Affinity on Linux installer): this one uses the same
+install folder, so the first start offers the usual upgrade, with your
+settings saved first and the old install kept to go back to. From then on,
+updates come from this project.
+
 **Getting the next version.** AppImageLauncher's *Update* and AppImageUpdate
-know where releases are published and download only the parts of the file that
+know where this project's releases are published and download only the parts of the file that
 changed. Starting the new file then offers the upgrade as above. Downloading it
 by hand from the releases page works the same way.
 
@@ -74,9 +90,9 @@ The two share one implementation: the AppImage carries the manager's
 ## Building
 
 ```sh
-AppImage/build-appimage.py \
+./build-appimage.py \
     --prefix  ~/.AffinityLinuxManager/<a fresh install> \
-    --wine    ElementalWarrior-wine-11.22.tar.xz --wine-version 11.22-r1 \
+    --wine    ElementalWarrior-wine-11.22.tar.xz --wine-version 11.22-r4 \
     --manager <Affinity on Linux Manager checkout> \
     --runtime runtime-x86_64 \
     --opencl  libOpenCL.so.1 \
@@ -92,12 +108,13 @@ AppImage/build-appimage.py \
 - **The profile's empty folders** go in instead of the profiles: Desktop,
   Documents, `AppData\Local\Temp` and the rest of what wineboot makes, by the
   manager's list (`affinity_manager/winprofile.py`, so `--manager` must be a
-  checkout that has it). Without them every Open and Save As dialog crashes
+  checkout that has it). The document types and the thumbnailer come from the
+  manager too (`affinity_manager/mime`). Without them every Open and Save As dialog crashes
   Affinity, and with no Temp folder there are no printers. HKCU\Environment
   TEMP and TMP are set to `%USERPROFILE%\AppData\Local\Temp`. Installing
   links Desktop, Documents and the other home folders to the user's own, and
   every start puts back any folder an install lacks, which repairs installs
-  from the images that shipped none (3.3.3-4 to 3.3.3-6).
+  from the earlier images that shipped none (`Affinity-3.3.3-4` to `-6`).
 - **The runtime** is the static one from
   [AppImage/type2-runtime](https://github.com/AppImage/type2-runtime/releases):
   it needs no libfuse2 on the host, and it reads zstd, which the image uses.
@@ -105,12 +122,29 @@ AppImage/build-appimage.py \
   and .NET is about 1.7 GiB.
 - `-processors` defaults to three quarters of the cores, at `nice 10`.
 
-The output is `Affinity-<version>-x86_64.AppImage`, its `.sha256`, its
+The output is `Affinity-on-Linux-<version>-x86_64.AppImage`, its `.sha256`, its
 `.zsync` (when `zsyncmake`, from the zsync package, is installed; or
 `--zsyncmake PATH`), and the manifest as `.json`.
 
 **Releasing.** Upload the AppImage **and its `.zsync`** to a release that is
 not marked pre-release: the image's update information points at the `.zsync`
-of the latest release of ryzendew/Linux-Affinity-Installer
+of the latest release of this repository
 (`--update-info` changes that; `--update-info ''` leaves it out). A release
 without the `.zsync` is one that AppImageUpdate cannot see.
+
+**Versions.** `<Affinity's version>-<build>`: `3.3.3-1`, `3.3.3-2`, and back to
+`-1` with each new Affinity. Which image is newer is decided on build time,
+not on the version, so this project's `3.3.3-1` upgrades an install made by
+the earlier `Affinity-3.3.3-6`.
+
+```sh
+python3 -m pytest tests     # AFFINITY_MANAGER=<manager checkout> for the profile test
+```
+
+## Licenses
+
+The build code and `AppRun` here are under the MIT license (`LICENSE`). What an
+image carries keeps its own license: Affinity is Canva's, under Canva's terms;
+Wine is under the LGPL, with the source and patches of each build in
+[Affinity-Wine-Builder](https://github.com/jfacemyer/Affinity-Wine-Builder);
+the manager's code is under its repository's license.
