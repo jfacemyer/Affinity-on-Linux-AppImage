@@ -66,8 +66,9 @@ UPDATE_INFO = ("gh-releases-zsync|jfacemyer|Affinity-on-Linux-AppImage|latest|"
 # Affinity version.
 # aol/plugins, not aol: aol/config holds the user's own settings for the fixes.
 OVERLAY = ("affinity-on-linux.exe", "aol-bootstrap.dll", "aol-loader.dll",
-           "0Harmony.dll", "aol/plugins", "d3d12.dll", "d3d12core.dll",
-           "LICENSE", "README.md")
+           "0Harmony.dll", "aol/plugins", "aol/compat", "d3d12.dll", "d3d12core.dll",
+           "LICENSE", "README.md", "LICENSE-aol-bootstrap.txt", "LICENSE-aol-loader.txt",
+           "LICENSE-affinity-on-linux.txt")
 
 # The Windows user every install of the image runs under, whoever runs it:
 # AppRun sets USER to it (the name is written in the prefix, .windows-user).
