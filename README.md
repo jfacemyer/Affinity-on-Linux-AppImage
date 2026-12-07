@@ -6,7 +6,7 @@ upgrades and goes back.
 
 It belongs with the [Affinity on Linux Manager](https://github.com/jfacemyer/Affinity-on-Linux-Manager),
 the [Affinity on Linux loader](https://github.com/jfacemyer/AffinityOnLinuxLoader)
-and the [Wine builds](https://github.com/jfacemyer/Affinity-Wine-Builder) made
+and the [Wine builds](https://github.com/jfacemyer/Affinity-on-Linux-Wine-Builder) made
 for Affinity, and shares their code: the AppImage carries the manager's install
 and upgrade code, so the two do these things one way.
 
@@ -146,5 +146,5 @@ python3 -m pytest tests     # AFFINITY_MANAGER=<manager checkout> for the profil
 The build code and `AppRun` here are under the MIT license (`LICENSE`). What an
 image carries keeps its own license: Affinity is Canva's, under Canva's terms;
 Wine is under the LGPL, with the source and patches of each build in
-[Affinity-Wine-Builder](https://github.com/jfacemyer/Affinity-Wine-Builder);
+[Affinity on Linux Wine Builder](https://github.com/jfacemyer/Affinity-on-Linux-Wine-Builder);
 the manager's code is under its repository's license.
