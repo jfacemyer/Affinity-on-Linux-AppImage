@@ -5,12 +5,15 @@
                       --runtime RUNTIME --version 3.3.3-1 --work DIR
 
   PREFIX    a prefix with Affinity installed by the Affinity on Linux installer
-            (Affinity in Program Files/Affinity/Affinity, with the Affinity on
-            Linux fixes and vkd3d-proton beside it). Read, never changed.
+            (Affinity in Program Files/Affinity/Affinity). Read, never changed.
   WINE      the Wine build: a directory, or the .tar.xz the builder makes.
   MANAGER   the Affinity on Linux Manager's source (the folder holding
             affinity_manager/). Its install and upgrade code goes into the
             image, so the AppImage and the manager do these things one way.
+            The pieces it installs beside Affinity.exe (vkd3d-proton, the
+            loader and its fixes, the document title, the launcher) go into
+            the image at the versions it pins, whatever PREFIX has, so every
+            image carries every fix released so far.
   RUNTIME   the AppImage runtime: the static one from AppImage/type2-runtime,
             which needs no libfuse2 on the host and reads zstd.
 
@@ -278,6 +281,57 @@ def profile_skeleton(prefix: Path, user: str, manager: Path) -> int:
     return len(winprofile.ensure(prefix, user, link_home=False))
 
 
+# ── the pieces beside Affinity.exe ───────────────────────────────────────────
+
+# What the manager installs beside Affinity.exe, by its component keys, in its
+# own order. Every build brings each one to the version the manager pins,
+# whatever the source prefix was made with.
+PIECES = ("vkd3d-proton", "loader", "document-title", "launcher")
+
+
+def current_pieces(prefix: Path, manager: Path, work: Path,
+                   options: dict[str, object] | None = None) -> dict[str, str]:
+    """Each piece in PIECES brought to the manager's pinned version by the
+    manager's own install code (setup/checks), so the image and a manager
+    install carry the same files. Downloads are checked against the catalog's
+    SHA-256; they and the unpacked pieces stay under <work>. Exits if a piece
+    is still not current afterwards. Returns what each one is now.
+
+    options go to the manager's Context as they are (tests give a catalog
+    and a fetch of their own)."""
+    sys.path.insert(0, str(manager))
+    try:
+        from affinity_manager.setup import checks, engine  # ty: ignore[import-not-found]
+    except ImportError:
+        sys.exit(f"{manager} has no affinity_manager/setup: use a newer manager checkout.")
+    finally:
+        sys.path.remove(str(manager))
+    ctx = engine.Context(prefix=prefix, options={"base": work / "manager", **(options or {})},
+                         log=lambda line: print("    " + line))
+    by_key = {c.key: c for c in checks.components()}
+    now = {}
+    cache = os.environ.get("XDG_CACHE_HOME")
+    os.environ["XDG_CACHE_HOME"] = str(work / "cache")   # the manager's download cache
+    try:
+        for key in PIECES:
+            check = by_key[key]
+            before = check.status(ctx)
+            if before.state is not engine.State.OK:
+                print(f"    {check.title}: {before.detail}")
+                check.install(ctx)
+            after = check.status(ctx)
+            if after.state is not engine.State.OK:
+                sys.exit(f"{check.title} is still not current in the image: {after.detail}")
+            print(f"    {check.title}: {after.detail}")
+            now[key] = after.detail
+    finally:
+        if cache is None:
+            os.environ.pop("XDG_CACHE_HOME", None)
+        else:
+            os.environ["XDG_CACHE_HOME"] = cache
+    return now
+
+
 # ── Wine ─────────────────────────────────────────────────────────────────────
 
 
@@ -327,6 +381,9 @@ def build_appdir(args, appdir: Path) -> dict:
     made = profile_skeleton(appdir / "wineprefix", args.windows_user,
                             Path(args.manager).expanduser())
     print(f"    drive_c/users: {made} empty profile folders for {args.windows_user} and Public")
+    log("Bringing the pieces beside Affinity.exe to the manager's versions")
+    pieces = current_pieces(appdir / "wineprefix", Path(args.manager).expanduser(),
+                            appdir.parent)
     build = place_wine(Path(args.wine).expanduser(), appdir / "usr")
 
     if args.opencl:
@@ -371,6 +428,7 @@ def build_appdir(args, appdir: Path) -> dict:
         "Categories=Graphics;\nStartupNotify=true\nStartupWMClass=affinity.exe\n")
 
     affinity = pe_version(app / "Affinity.exe")
+    image_app = appdir / "wineprefix" / app.relative_to(prefix_src)
     manifest = {
         "format": 1,
         "image_version": args.version,
@@ -380,8 +438,9 @@ def build_appdir(args, appdir: Path) -> dict:
         "wine_build": build,
         "prefix_dir": "wineprefix",
         "wine_dir": "usr",
-        "overlay": [n for n in OVERLAY if (app / n).exists()],
+        "overlay": [n for n in OVERLAY if (image_app / n).exists()],
         "manager": manager_rev,
+        "pieces": pieces,
         "windows_user": args.windows_user,
     }
     (appdir / "affinity-appimage.json").write_text(json.dumps(manifest, indent=2) + "\n")

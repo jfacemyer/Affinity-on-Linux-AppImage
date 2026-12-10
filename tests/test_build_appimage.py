@@ -125,3 +125,79 @@ def test_the_image_gets_an_empty_profile_and_nothing_else(tmp_path, monkeypatch)
     everything = list(users.rglob("*"))
     assert made >= 30                       # the folders Wine makes, not counting parents
     assert all(p.is_dir() and not p.is_symlink() for p in everything)
+
+
+# ── the pieces beside Affinity.exe ───────────────────────────────────────────
+
+def _tar_xz(top, files):
+    import io
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:xz") as tar:
+        for rel, data in files.items():
+            info = tarfile.TarInfo(f"{top}/{rel}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+@pytest.mark.skipif(not (MANAGER / "affinity_manager" / "setup" / "checks.py").is_file(),
+                    reason="needs an Affinity on Linux Manager checkout (set AFFINITY_MANAGER)")
+def test_every_piece_comes_at_the_managers_version_whatever_the_prefix_had(tmp_path):
+    """A source prefix from loader 1.0.2 days (old loader, no title plugin,
+    an old launcher, no vkd3d overrides) comes out with everything the
+    catalog pins, placed by the manager's own install code."""
+    import hashlib
+    import sys
+    sys.path.insert(0, str(MANAGER))
+    try:
+        from affinity_manager.setup import catalog  # ty: ignore[import-not-found]
+    finally:
+        sys.path.remove(str(MANAGER))
+
+    def sha(data):
+        return hashlib.sha256(data).hexdigest()
+
+    served = {}
+
+    def piece(name, top, files):
+        data = _tar_xz(top, files)
+        served[f"https://e.org/{name}"] = data
+        return {"id": "9", "version": "9.0", "url": f"https://e.org/{name}", "sha256": sha(data),
+                "size": len(data), "top": top, "files": {k: sha(v) for k, v in files.items()}}
+
+    loader = {"aol-loader.dll": b"loader 9", "aol-bootstrap.dll": b"bootstrap 9",
+              "aol/plugins/aol-fixes.dll": b"fixes 9", "affinity-on-linux.exe": b"launcher 9"}
+    vkd3d = {"x64/d3d12.dll": b"d3d12 9", "x64/d3d12core.dll": b"d3d12core 9"}
+    title = {"aol/plugins/aol-document-title.dll": b"title 9"}
+    cat = catalog.parse({"schema": 1, "wine": [
+        {"id": "12.0-rc1-r5", "version": "12.0-rc1", "revision": 5, "recommended": True,
+         "url": "https://e.org/w", "sha256": "a" * 64, "size": 1}], "pieces": {
+        "vkd3d-proton": piece("vkd3d.tar.xz", "vkd3d-proton-9", vkd3d),
+        "loader": piece("loader.tar.xz", "aol-loader", loader),
+        "document-title": piece("title.tar.xz", "aol-document-title", title),
+        "launcher": {"in": "loader", "files": {"affinity-on-linux.exe": sha(b"launcher 9")}},
+    }})
+
+    def fetch(url, dest, progress, total):
+        Path(dest).write_bytes(served[url])
+
+    prefix = tmp_path / "AppDir" / "wineprefix"
+    app = prefix / "drive_c" / "Program Files" / "Affinity" / "Affinity"
+    (app / "aol" / "plugins").mkdir(parents=True)
+    (app / "Affinity.exe").write_bytes(b"MZ")
+    (app / "aol-loader.dll").write_bytes(b"loader 1.0.2")
+    (app / "aol" / "plugins" / "aol-fixes.dll").write_bytes(b"fixes 1.0.2")
+    (app / "affinity-on-linux.exe").write_bytes(b"launcher 1.0")
+    (prefix / "user.reg").write_text(HEAD)
+
+    now = build.current_pieces(prefix, MANAGER, tmp_path, {"catalog": cat, "fetch": fetch})
+
+    assert list(now) == ["vkd3d-proton", "loader", "document-title", "launcher"]
+    for rel, data in {**loader, **title}.items():
+        assert (app / rel).read_bytes() == data, rel
+    assert (app / "d3d12.dll").read_bytes() == b"d3d12 9"
+    assert '"d3d12"="native,builtin"' in (prefix / "user.reg").read_text()
+    # Downloads and the unpacked pieces stay in the build folder.
+    assert (tmp_path / "cache" / "AffinityOnLinux" / "downloads").is_dir()
+    assert (tmp_path / "manager" / "Store").is_dir()
