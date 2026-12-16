@@ -201,3 +201,48 @@ def test_every_piece_comes_at_the_managers_version_whatever_the_prefix_had(tmp_p
     # Downloads and the unpacked pieces stay in the build folder.
     assert (tmp_path / "cache" / "AffinityOnLinux" / "downloads").is_dir()
     assert (tmp_path / "manager" / "Store").is_dir()
+
+
+FACADES = ("System.Runtime.WindowsRuntime", "System.Runtime.WindowsRuntime.UI.Xaml")
+
+
+def _facade(prefix, name):
+    return (prefix / "drive_c/windows/Microsoft.NET/assembly/GAC_MSIL" / name
+            / "v4.0_4.0.0.0__b77a5c561934e089" / f"{name}.dll")
+
+
+@pytest.mark.skipif(not (MANAGER / "affinity_manager" / "setup" / "checks.py").is_file(),
+                    reason="needs an Affinity on Linux Manager checkout (set AFFINITY_MANAGER)")
+def test_a_prefix_with_the_winrt_facades_is_left_as_it_is(tmp_path):
+    prefix = tmp_path / "wineprefix"
+    for name in FACADES:
+        _facade(prefix, name).parent.mkdir(parents=True)
+        _facade(prefix, name).write_bytes(b"facade")
+
+    def fetch(*a):
+        raise AssertionError("nothing should be downloaded")
+
+    now = build.current_pieces(prefix, MANAGER, tmp_path, {"fetch": fetch},
+                               keys=build.PREFIX_ROWS)
+    assert list(now) == ["winrt-facades"]
+    assert _facade(prefix, FACADES[0]).read_bytes() == b"facade"
+
+
+@pytest.mark.skipif(not (MANAGER / "affinity_manager" / "setup" / "checks.py").is_file(),
+                    reason="needs an Affinity on Linux Manager checkout (set AFFINITY_MANAGER)")
+def test_a_prefix_without_the_winrt_facades_is_not_built_without_them(tmp_path, monkeypatch):
+    """A prefix from before 2026-12-11: the build installs the facades, and
+    when it cannot, stops with the reason instead of packing an image whose
+    Canva sign-in would leave a black window."""
+    prefix = tmp_path / "wineprefix"
+    (prefix / "drive_c").mkdir(parents=True)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "real-cache"))
+
+    def fetch(url, dest, progress, total):
+        raise OSError("no network in the test")
+
+    with pytest.raises(SystemExit) as exit_:
+        build.current_pieces(prefix, MANAGER, tmp_path, {"fetch": fetch},
+                             keys=build.PREFIX_ROWS)
+    assert ".NET WinRT facades could not be installed in the image" in str(exit_.value)
+    assert not _facade(prefix, FACADES[0]).exists()

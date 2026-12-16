@@ -288,10 +288,17 @@ def profile_skeleton(prefix: Path, user: str, manager: Path) -> int:
 # whatever the source prefix was made with.
 PIECES = ("vkd3d-proton", "loader", "document-title", "launcher")
 
+# Rows of the prefix itself that the image must have, by the same keys. The
+# WinRT facades: without them a running Affinity drops the Canva sign-in and
+# its window goes black, and an AppImage install has no button to repair it.
+# Prefixes the manager made before 2026-12-11 lack them.
+PREFIX_ROWS = ("winrt-facades",)
+
 
 def current_pieces(prefix: Path, manager: Path, work: Path,
-                   options: dict[str, object] | None = None) -> dict[str, str]:
-    """Each piece in PIECES brought to the manager's pinned version by the
+                   options: dict[str, object] | None = None,
+                   keys: tuple[str, ...] = PIECES) -> dict[str, str]:
+    """Each row in keys (PIECES by default) brought to the manager's pinned version by the
     manager's own install code (setup/checks), so the image and a manager
     install carry the same files. Downloads are checked against the catalog's
     SHA-256; they and the unpacked pieces stay under <work>. Exits if a piece
@@ -313,12 +320,15 @@ def current_pieces(prefix: Path, manager: Path, work: Path,
     cache = os.environ.get("XDG_CACHE_HOME")
     os.environ["XDG_CACHE_HOME"] = str(work / "cache")   # the manager's download cache
     try:
-        for key in PIECES:
+        for key in keys:
             check = by_key[key]
             before = check.status(ctx)
             if before.state is not engine.State.OK:
                 print(f"    {check.title}: {before.detail}")
-                check.install(ctx)
+                try:
+                    check.install(ctx)
+                except engine.InstallError as exc:
+                    sys.exit(f"{check.title} could not be installed in the image: {exc}")
             after = check.status(ctx)
             if after.state is not engine.State.OK:
                 sys.exit(f"{check.title} is still not current in the image: {after.detail}")
@@ -384,6 +394,9 @@ def build_appdir(args, appdir: Path) -> dict:
     log("Bringing the pieces beside Affinity.exe to the manager's versions")
     pieces = current_pieces(appdir / "wineprefix", Path(args.manager).expanduser(),
                             appdir.parent)
+    log("Making sure the prefix has .NET's WinRT facades")
+    current_pieces(appdir / "wineprefix", Path(args.manager).expanduser(), appdir.parent,
+                   keys=PREFIX_ROWS)
     build = place_wine(Path(args.wine).expanduser(), appdir / "usr")
 
     if args.opencl:
