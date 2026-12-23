@@ -58,6 +58,14 @@ whether to take over, and remembers the answer until a different install
 holds it. The manager's **Make Default** moves it between installs at any
 time. Moving the AppImage file is fine: the next start updates the entries.
 
+**Signing in to Canva while another install is the default.** With the
+Affinity on Linux Manager installed, its sign-in handler takes the Canva
+sign-in for every install, and an AppImage built with manager 1.0-rc2 or
+later lists itself with it on each start. So signing in from the AppImage
+comes back to it even when you keep the other default, and its question
+about becoming the default says so. Without the manager, the sign-in goes to whichever
+install is the default: make the AppImage the default to sign in from it.
+
 `AFFINITY_APPIMAGE_PREFIX=/some/folder` runs a different install, so several
 can sit side by side.
 
